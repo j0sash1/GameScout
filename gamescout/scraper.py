@@ -4,12 +4,15 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
-import time
 import pandas as pd
+import re
 
 
 def create_driver():
+
     options = Options()
     options.add_argument("--headless")
     options.add_argument("--no-sandbox")
@@ -23,61 +26,113 @@ def create_driver():
     return driver
 
 
-def scrape_products(page=1):
+def clean_price(price):
+
+    if not price:
+        return None
+
+    price = price.replace("€", "")
+    price = price.replace(",", ".")
+
+    return float(price.strip())
+
+
+def get_product_id(url):
+
+    if not url:
+        return None
+
+    # ejemplo /products/1
+    match = re.search(r"/products/(\d+)", url)
+
+    if match:
+        return int(match.group(1))
+
+    return None
+
+
+def scrape_products(page):
+
+    driver = create_driver()
 
     url = f"https://sandbox.oxylabs.io/products?page={page}"
 
-    driver = create_driver()
     driver.get(url)
-
-    time.sleep(2)
 
     products = []
 
-    cards = driver.find_elements(
-        By.CSS_SELECTOR,
-        "a.card-header"
-    )
 
-    print(f"Productos encontrados: {len(cards)}")
+    try:
 
-    for card in cards:
-
-        try:
-            title = card.find_element(
-                By.CSS_SELECTOR,
-                "h4.title"
-            ).text
-
-        except:
-            title = None
+        # espera explícita
+        WebDriverWait(driver, 10).until(
+            EC.presence_of_all_elements_located(
+                (By.CSS_SELECTOR, "a.card-header")
+            )
+        )
 
 
-        try:
-            image = card.find_element(
-                By.TAG_NAME,
-                "img"
-            ).get_attribute("src")
-
-        except:
-            image = None
+        cards = driver.find_elements(
+            By.CSS_SELECTOR,
+            "a.card-header"
+        )
 
 
-        try:
-            link = card.get_attribute("href")
-
-        except:
-            link = None
+        print(
+            f"Página {page}: {len(cards)} productos"
+        )
 
 
-        products.append({
-            "nombre": title,
-            "imagen": image,
-            "url": link
-        })
+        for card in cards:
+
+            try:
+
+                link = card.get_attribute("href")
 
 
-    driver.quit()
+                title = card.find_element(
+                    By.CSS_SELECTOR,
+                    "h4.title"
+                ).text
+
+
+                # categoría desde imagen alt
+                category = card.find_element(
+                    By.TAG_NAME,
+                    "img"
+                ).get_attribute("alt")
+
+
+                # precio
+                price = card.find_element(
+                    By.CSS_SELECTOR,
+                    ".price"
+                ).text
+
+
+                products.append({
+
+                    "product_id": get_product_id(link),
+                    "titulo": title,
+                    "categoria": category,
+                    "precio": clean_price(price)
+
+                })
+
+
+            except Exception as e:
+
+                print(
+                    f"[ADVERTENCIA] Producto omitido: {e}"
+                )
+
+                continue
+
+
+    finally:
+
+        driver.quit()
+
 
     return products
 
@@ -87,10 +142,9 @@ if __name__ == "__main__":
 
     all_products = []
 
-    """recorrer páginas"""
-    for page in range(1, 6):
 
-        print(f"Scrapeando página {page}")
+    # primeras 5 páginas
+    for page in range(1,6):
 
         data = scrape_products(page)
 
@@ -99,7 +153,9 @@ if __name__ == "__main__":
 
     df = pd.DataFrame(all_products)
 
+
     print(df.head())
+
 
     df.to_csv(
         "games.csv",
@@ -107,4 +163,7 @@ if __name__ == "__main__":
         encoding="utf-8"
     )
 
-    print("Archivo games.csv creado")
+
+    print(
+        "Scraping terminado"
+    )
