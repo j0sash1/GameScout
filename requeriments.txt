@@ -1,0 +1,6 @@
+selenium
+sqlmodel
+webdriver-manager
+black
+flake8
+pytest
